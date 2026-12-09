@@ -319,6 +319,16 @@ tuning:
         low: 0.0
         high: 5.0
 
+explain:
+  enabled: true
+  random_state: 42
+  max_samples: 1000
+  top_n: 15
+
+  lime:
+    num_features: 8
+    num_samples: 5000
+
 output:
   results_dir: "results"   
   scoreboard: "results/runs.csv"

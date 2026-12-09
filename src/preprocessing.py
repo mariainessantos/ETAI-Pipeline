@@ -151,7 +151,12 @@ def add_missingness_indicators(df: pd.DataFrame, mnar_indicator_sources: list) -
     return out
 
 
-def split_features_target(df: pd.DataFrame, data_config: dict, mnar_indicator_sources: list):
+def split_features_target(
+    df: pd.DataFrame,
+    data_config: dict,
+    mnar_indicator_sources: list,
+    id_column: str = None
+):
     """
     Returns (X, y, extras). `y` is `None` and `extras` has no target column when called
     on label-free inference data -- nothing downstream requires the target to be present.
@@ -163,7 +168,10 @@ def split_features_target(df: pd.DataFrame, data_config: dict, mnar_indicator_so
     df = add_missingness_indicators(df, mnar_indicator_sources)
     y = df[target] if target in df.columns else None
 
-    extras_cols = [c for c in [sensitive_attr, "score_text"] if c in df.columns]
+    extras_cols = [
+    c for c in [sensitive_attr, "score_text", id_column]
+    if c and c in df.columns]
+
     extras = df[extras_cols].copy() if extras_cols else None
 
     always_drop = set(drop_columns) | {target, sensitive_attr}

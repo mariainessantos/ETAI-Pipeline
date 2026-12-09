@@ -49,6 +49,7 @@ The main goal is not only to build predictive models, but also to make the pipel
 │   ├── data.py                  # Data loading
 │   ├── data_diagnostics.py      # Data quality checks
 │   ├── evaluate.py              # Cross-validation and fairness evaluation
+│   ├── explain.py               # SHAP and LIME explainability
 │   ├── model.py                 # Model construction
 │   ├── pipeline.py              # Shared modelling and evaluation workflow
 │   ├── predict.py               # Predictions for new, unlabelled data
@@ -77,6 +78,7 @@ The pipeline is being improved incrementally throughout the practical classes.
 | **9** | Beyond COMPAS: Adult Income and reusable pipeline | Extended the pipeline to a second dataset using a separate configuration and entry point. Generalised the fairness report, handled Adult-specific missing values and feature decisions, and generated predictions for 2,000 unlabelled observations. |
 | **10** | Configurable imputation and model persistence | Added configurable numerical imputation strategies (Median, KNN, Iterative and Random Forest), compared their performance using 5-fold cross-validation and corrected paired tests, selected Median, and implemented model saving and prediction on new unlabelled data. |
 | **11** | Anomaly detection and predictive performance | Added configurable Isolation Forest and Local Outlier Factor anomaly scoring inside the preprocessing pipeline. Compared both methods with a no-anomaly baseline using identical five-fold cross-validation, corrected paired tests and out-of-fold anomaly analysis. Found no predictive improvement from adding anomaly scores, although Isolation Forest identified a small group with a higher reoffending rate. |
+| **13** | Model explainability | Added SHAP and LIME to the COMPAS pipeline, compared global feature importance, explained high- and low-probability individuals, and evaluated LIME fidelity. |
 
 
 ### Week 2 - Baseline
@@ -515,6 +517,143 @@ Nevertheless, the anomaly analysis revealed an interesting distinction between t
 This illustrates that anomaly detection may help identify unusual subgroups without necessarily improving the predictive performance of a classification model.
 
 Overall, anomaly detection was not retained as a default component of the COMPAS pipeline. The default configuration remains `none`, while Isolation Forest and LOF remain available as optional methods for further experimentation.
+
+### Week 13 - Model Explainability (SHAP and LIME)
+
+Week 13 extended the COMPAS pipeline with explainability techniques to understand which features influence the model's predictions, both globally and for individual observations.
+
+Two methods were implemented:
+
+* SHAP: Measures each feature's contribution to the model output and provides global and individual explanations.
+
+* LIME: Approximates the model locally using a simpler interpretable model to explain individual predictions.
+
+#### Implementation
+
+The main changes were:
+
+- Created src/explain.py to implement the explainability analysis.
+
+- Added an explain section to config.yaml to configure the analysis.
+
+- Integrated explainability into the COMPAS pipeline, executed through main.py.
+
+- Added shap, lime and matplotlib to requirements.txt.
+
+- Generated feature-importance plots, individual SHAP and LIME explanations, and CSV reports.
+
+The analysis used the development set, keeping the locked test set untouched.
+
+The explainability results were saved in `results/explain_20261209_123125/`, including:
+
+- `permutation_importance.png` and `permutation_importance.csv`
+- `shap_importance.png` and `shap_importance.csv`
+- `shap_summary.png`
+- `shap_high.png` and `shap_low.png`
+- `lime_high.png` and `lime_low.png`
+- `individual_predictions.csv`
+- `lime_fidelity.csv`
+
+#### Global Feature Importance
+
+The three most important features according to permutation importance were:
+
+| Rank | Feature        | Mean importance |
+|------|----------------|----------------:|
+| 1    | `priors_count` |        0.159711 |
+| 2    | `age`          |        0.057263 |
+| 3    | `age_cat`      |        0.019706 |
+
+The three most important features according to mean absolute SHAP values were:
+
+| Rank | Feature       | Mean absolute SHAP |
+|------|---------------|-------------------:|
+| 1    | priors_count  | 0.617455           |
+| 2    | age           | 0.360049           |
+| 3    | age_cat       | 0.129071           |
+
+#### Do the rankings agree?
+
+Yes. Both methods identify the same three features in exactly the same order: priors_count, age and age_cat.
+
+This suggests that prior criminal history and age-related information are the main features influencing the model's predictions.
+
+The numerical values are not directly comparable: permutation importance measures the decrease in ROC-AUC after shuffling a feature, whereas SHAP measures its contribution to the model output. SHAP also includes transformed features, such as anomaly_score, which can lead to differences beyond the top three.
+
+#### Individual Explanations
+
+Two individuals were selected from the development set: the one with the highest and the one with the lowest predicted probability of recidivism.
+
+##### High-probability individual – COMPAS ID 659
+
+<badge color="warning">98.42% predicted probability</badge>
+
+| Main SHAP feature    | Contribution | Effect on model output |
+|----------------------|-------------:|------------------------|
+| Age                  |       +2.957 | Pushes towards recidivism |
+| Age category         |       +0.503 | Pushes towards recidivism |
+| Anomaly score        |       +0.489 | Pushes towards recidivism |
+| Juvenile other count |       +0.262 | Pushes towards recidivism |
+| Prior convictions    |       -0.245 | Pushes away from recidivism |
+
+Age was the strongest contributor, pushing the prediction towards recidivism. Age category, anomaly score and juvenile other count also contributed positively.
+
+LIME similarly highlighted younger age-related features as increasing the prediction. This broadly agrees with SHAP on the direction of the prior-conviction contribution for this individual, although the two methods use different explanation scales and approaches.
+
+In plain language, the model assigned this individual a very high probability mainly due to the contribution of age and related features.
+
+LIME identified age-related conditions as important positive contributors: age <= 25 had a weight of +0.1599 and age_cat=Less than 25 had a weight of +0.0904. The prior-conviction interval (0 < priors_count <= 2) had a negative weight of −0.1625. This broadly agrees with SHAP on the importance of age, although the prior-conviction contribution differs in direction from the overall interpretation of the individual's SHAP contributions.
+
+##### Low-probability individual – COMPAS ID 4968
+
+<badge color="success">6.89% predicted probability</badge>
+
+| Main SHAP feature | Contribution | Effect on model output |
+|-------------------|-------------:|------------------------|
+| Age               |       -1.368 | Pushes away from recidivism |
+| Prior convictions |       -0.450 | Pushes away from recidivism |
+| Age category      |       -0.220 | Pushes away from recidivism |
+| Anomaly score     |       -0.169 | Pushes away from recidivism |
+| Charge degree     |       -0.133 | Pushes away from recidivism |
+
+Age was again the strongest contributor, but this time it pushed the prediction away from recidivism. Prior convictions and the other listed features also contributed negatively.
+
+LIME also identified older age-related features and the prior-conviction interval as decreasing the prediction.
+
+In plain language, the model assigned this individual a low probability mainly because age and prior-conviction-related information pushed its prediction towards the non-recidivism class.
+
+LIME assigned negative weights to age > 42 (−0.1442), age_cat=Greater than 45 (−0.0451) and the prior-conviction interval (−0.1671). These features therefore pushed the local LIME prediction downwards. This broadly agrees with SHAP on the negative contribution of age-related features and prior convictions. However, charge degree had a positive LIME weight (+0.0435), whereas its SHAP contribution was negative (−0.1332).
+
+#### Do SHAP and LIME Agree?
+
+The methods show partial agreement. Both highlight age-related features as important, and they agree on the negative contribution of age-related features and prior convictions for the low-probability individual.
+
+However, some individual feature contributions differ. For the high-probability individual, the prior-conviction interval has a negative LIME weight, while the corresponding SHAP contribution is also negative, although the interpretation of the broader prior-conviction feature should be treated cautiously. For the low-probability individual, charge degree has a negative SHAP contribution but a positive LIME contribution.
+
+These differences are expected because SHAP and LIME use different approaches and explanation scales. Furthermore, LIME's low fidelity scores limit confidence in its local explanations.
+
+#### Is LIME's Fidelity High Enough to Trust?
+
+The LIME fidelity scores were:
+
+| Individual       | Fidelity (R²) |
+|------------------|--------------:|
+| High probability |        0.2643 |
+| Low probability  |        0.2355 |
+
+Both scores are low, indicating that the local surrogate models reproduce the original model's predictions poorly.
+
+Therefore, LIME's fidelity is not high enough to confidently trust these individual explanations. They should be treated as exploratory rather than reliable representations of the original model.
+
+SHAP provides a more consistent feature-attribution explanation in this analysis. Its values explain the model's raw output (log-odds), not probability percentage points: positive values push towards class 1 and negative values push away from it.
+
+#### Conclusion
+
+Week 13 added model explainability to the COMPAS pipeline. Permutation importance and SHAP agreed on the three most important features: priors_count, age and age_cat.
+
+For the two selected individuals, SHAP and LIME showed partial agreement, particularly regarding age-related features. However, the low LIME fidelity scores (0.2643 and 0.2355) mean that its explanations cannot be considered sufficiently reliable.
+
+Overall, explainability improved understanding of the model's behaviour, but these explanations describe the model's predictions, not the causes of recidivism or an individual's actual future behaviour.
 
 ## Preprocessing
 
@@ -1030,7 +1169,7 @@ data/adult_new.csv
 
 ## Project Status
 
-**Current stage: Week 11 - Anomaly Detection and Predictive Performance**
+**Current stage: Week 13 - Model Explainability**
 
 The project has progressed from a simple baseline to a more comprehensive predictive pipeline incorporating:
 
@@ -1080,6 +1219,12 @@ The project has progressed from a simple baseline to a more comprehensive predic
 
 * Out-of-fold anomaly analysis comparing reoffending rates among the top 5% most unusual individuals.
 
+* Global feature importance using permutation importance and SHAP.
+
+* Individual prediction explanations using SHAP and LIME.
+
+* LIME fidelity evaluation to assess the reliability of local explanations.
+
 For COMPAS, the leading reported Week 7 models were AdaBoost and Gradient Boosting, with ROC-AUC values of approximately 0.727. In Week 8, XGBoost achieved nested-CV ROC-AUC values of 0.725 with feature selection and 0.726 without feature selection. The selector reduced the feature set from 12 to 3, and the corrected paired test found no statistically significant difference between the two configurations based on the rounded outer-fold scores (p = 0.7174).
 
 In Week 9, the pipeline was extended to Adult Income using a separate configuration and entry point. The XGBoost model achieved ROC-AUC of 0.908, accuracy of 0.861 and class 1 F1-score of 0.671, meeting all three target scores. Predictions were generated and validated for all 2,000 observations in adult_new.csv.
@@ -1089,3 +1234,5 @@ The project now demonstrates that the same core pipeline can be reused across di
 In Week 10, numerical imputation became configurable and four strategies were compared using cross-validation and corrected paired tests. Median was selected based on its slightly higher average ROC-AUC and lower computational complexity. The pipeline was also extended to save fitted models and generate predictions on new unlabelled data, preserving all 2,000 input observations in the Adult prediction experiment.
 
 In Week 11, anomaly detection was evaluated on COMPAS using Isolation Forest and Local Outlier Factor. Neither method improved predictive performance over the configuration without anomaly detection. The no-anomaly configuration achieved the highest mean ROC-AUC (0.722647), with a statistically significant advantage over Isolation Forest (corrected paired test, p = 0.0069). However, Isolation Forest identified a top 5% group with a reoffending rate of 71.3%, compared with 43.7% among the remaining individuals. These findings suggest that anomaly detection can reveal potentially interesting subgroups without necessarily improving overall classification performance. The default COMPAS configuration therefore remains set to no anomaly detection.
+
+In Week 13, SHAP and LIME were integrated into the COMPAS pipeline. Permutation importance and SHAP identified `priors_count`, `age` and `age_cat` as the three most important features, in the same order. Individual explanations were generated for one high-probability and one low-probability observation. Although SHAP and LIME showed partial agreement, LIME fidelity was low (R² = 0.2643 and 0.2355), limiting the reliability of its local explanations.

@@ -21,6 +21,7 @@ import optuna
 import yaml
 from sklearn.metrics import confusion_matrix, balanced_accuracy_score
 from sklearn.model_selection import StratifiedKFold
+from src.explain import run_explainability
 
 from src.data import load_data
 from src.preprocessing import (
@@ -85,10 +86,10 @@ def run_pipeline(config_path: str = "config.yaml"):
     )
 
     X, y, extras = split_features_target(
-        df_clean,
-        config["data"],
-        mnar_sources
-    )
+    df_clean,
+    config["data"],
+    mnar_sources,
+    id_column=config["diagnostics"].get("id_column") )
 
     # LEAK-SAFE TRAIN/DEV/TEST SPLIT
 
@@ -554,5 +555,18 @@ def run_pipeline(config_path: str = "config.yaml"):
         f"Full report (per-fold tables, tuning, confusion matrix, "
         f"fairness): {path}"
     )
+
+    if config.get("explain", {}).get("enabled", False):
+
+        run_explainability(
+            pipeline=pipeline,
+            X_dev=X_dev,
+            y_dev=y_dev,
+            extras_dev=extras_dev,
+            config=config.get("explain", {}),
+            run_id=run,
+            output_dir=config.get("output", {}).get("results_dir", "results"),
+            id_column=config["diagnostics"].get("id_column", "id"),
+        )
 
     return pipeline
